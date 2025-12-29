@@ -1,0 +1,67 @@
+/* membuat tabel analisa berdasarkan hasil agregasi 
+tabel transaksi (ft), kantor cabang (kc), product (p), dan inventory (i)
+sekaligus tabel baru 'presentase_gross_laba', 'nett_sales', dan 'nett_profit'*/
+SELECT
+  ft.transaction_id,             -- transaksi
+  ft.date,                       -- tanggal
+  ft.branch_id,                  -- cabang
+  kc.branch_name,                -- nama cabang
+  kc.kota,                       -- kota
+  kc.provinsi,                   -- provinsi
+  kc.rating AS rating_cabang,    -- rating cabang
+  ft.customer_name,              -- nama customer
+  p.product_id,                  -- id product
+  p.product_name,                -- nama produk
+  p.price AS actual_price,       -- harga asli
+  ft.discount_percentage,        -- persentase diskon
+  ft.rating AS rating_transaksi, -- rating transaksi
+  i.opname_stock,                -- opname stock
+/* Penambahan kolom baru: perhitungan 'presentase_gross_laba'
+ menggunakan CASE Statement*/
+  CASE
+    WHEN p.price <= 50000 THEN 0.10
+    WHEN p.price > 50000 AND p.price <= 100000 THEN 0.15
+    WHEN p.price > 100000 AND p.price <= 300000 THEN 0.20
+    WHEN p.price > 300000 AND p.price <= 500000 THEN 0.25
+    ELSE 0.30
+  END AS persentase_gross_laba,
+-- Menambah kolom baru untuk 'nett_sales' 
+  p.price * (1 - discount_percentage / 100) AS nett_sales,
+-- Menambah kolom baru untuk 'nett_profit'
+  (p.price * (1 - discount_percentage / 100)) *
+  CASE
+    WHEN p.price <= 50000 THEN 0.10
+    WHEN p.price > 50000 AND p.price <= 100000 THEN 0.15
+    WHEN p.price > 100000 AND p.price <= 300000 THEN 0.20
+    WHEN p.price > 300000 AND p.price <= 500000 THEN 0.25
+    ELSE 0.30
+  END AS nett_profit,
+/* Menambahkan kolom lain untuk keperluan analisis tambahan
+yaitu, 'status_stok'*/
+  CASE
+    WHEN i.opname_stock = 0 THEN 'Out of Stock'
+    WHEN i.opname_stock < 20 THEN 'Low Stock'
+    ELSE 'Available'
+  END AS status_stok
+FROM `rakaminkfanalytics-2025.kimia_farma.kf_final_transaction` AS ft
+-- Join Tabel
+LEFT JOIN rakaminkfanalytics-2025.kimia_farma.kf_kantor_cabang AS kc 
+ON ft.branch_id = kc.branch_id
+LEFT JOIN rakaminkfanalytics-2025.kimia_farma.kf_product AS p 
+ON ft.product_id = p.product_id
+/*
+Subquery agregasi digunakan untuk merangkum data inventory dengan mengambil
+satu nilai stok per product_id dan branch_id (MAX opname_stock) agar tidak
+terjadi duplikasi baris saat digabungkan ke tabel transaksi, sehingga
+tingkat detail data tetap berada pada level transaksi.
+*/
+LEFT JOIN (
+  SELECT
+    product_id,
+    branch_id,
+    MAX(opname_stock) AS opname_stock
+  FROM rakaminkfanalytics-2025.kimia_farma.kf_inventory
+  GROUP BY product_id, branch_id
+) i
+ON ft.product_id = i.product_id
+AND ft.branch_id = i.branch_id
